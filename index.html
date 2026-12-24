@@ -122,6 +122,14 @@
   }
   .out-all #next { border-color: #ffd86b; color: #ffd86b; }
   @media (orientation: landscape) and (max-height: 540px) { #next { top: 74%; } }
+  .row { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; position: relative; z-index: 2; }
+  #agenda { display: none; }
+  .out-all.vr #agenda { display: inline-block; }
+  .scene { width: min(86vw, calc((100dvh - 190px) * .625), 520px); }
+  .foil { position: absolute; inset: 0; width: 100%; height: 100%; display: none; }
+  .scratch .card { transform: none !important; }
+  @media (orientation: landscape) and (max-height: 540px) { .scene { width: calc(92dvh * .625); } .row { position: static; } #agenda { top: 87%; right: max(12px, env(safe-area-inset-right)); } }
+  .scene img { -webkit-user-drag: none; -webkit-touch-callout: none; pointer-events: none; }
 </style>
 </head>
 <body>
@@ -282,7 +290,7 @@ scene.addEventListener('pointercancel', () => startX = null);
 function flip() { flipped = !flipped; spin.style.transform = `rotateY(${flipped ? 180 : 0}deg)`; }
 const key = f => e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); f(); } };
 pack.addEventListener('keydown', key(autoTear));
-scene.addEventListener('click', () => { if (scene.classList.contains('done')) flip(); }); card.addEventListener('keydown', key(flip));
+scene.addEventListener('click', () => { if (scene.classList.contains('done') && !scene.classList.contains('scratch') && !scene.dataset.down) flip(); }); card.addEventListener('keydown', key(flip));
 $('#again').addEventListener('click', () => location.reload());
 
 // cartes bonus : ajouter une ligne dans "cards" pour chaque nouvelle carte
@@ -311,6 +319,62 @@ next.addEventListener('click', () => {
     enter.onfinish = () => swapping = false;
   };
 });
+
+scene.addEventListener('dragstart', e => e.preventDefault());
+// bouton agenda (carte VR)
+const agenda = document.createElement('button'); agenda.id = 'agenda'; agenda.textContent = '📅 Ajouter à mon agenda';
+next.after(agenda);
+const row = document.createElement('div'); row.className = 'row'; $('#again').before(row); row.append($('#again'), next, agenda);
+agenda.addEventListener('click', () => {
+  if (/android/i.test(navigator.userAgent)) window.open('https://calendar.google.com/calendar/render?' + new URLSearchParams({ action: 'TEMPLATE', text: 'Mission VR + repas 🎮', dates: '20270213/20270214',
+    details: '2 h de VR à Vortex Experience puis repas à volonté à Ô Sud (Vendenheim).', location: "Vortex Experience, 4 rue de l'Industrie, Mundolsheim" }), '_blank');
+  else location.href = 'sortie-vr.ics';
+});
+const vrSrc = front.getAttribute('src');
+const isVr = () => document.body.classList.toggle('vr', front.getAttribute('src') === vrSrc);
+new MutationObserver(isVr).observe(front, { attributes: true, attributeFilter: ['src'] }); isVr();
+
+// carte à gratter (Discord Nitro)
+const foil = document.createElement('canvas'); foil.className = 'foil'; foil.width = 500; foil.height = 750; front.after(foil);
+const fc = foil.getContext('2d'), cells = new Set();
+const grad = fc.createLinearGradient(0, 0, 500, 750);
+['#8d93a8', '#f4f6ff', '#9aa0b8', '#e9d9a8', '#8d93a8', '#dfe4f5', '#7d839a'].forEach((c, i) => grad.addColorStop(i / 6, c));
+fc.fillStyle = grad; fc.fillRect(0, 0, 500, 750);
+for (let i = 0; i < 2500; i++) { fc.fillStyle = `rgba(255,255,255,${rnd() * .5})`; fc.fillRect(rnd() * 500, rnd() * 750, 2, 2); }
+fc.fillStyle = '#20254a'; fc.textAlign = 'center';
+fc.font = '800 62px system-ui, sans-serif'; fc.fillText('GRATTE ICI', 250, 355);
+fc.font = '600 26px system-ui, sans-serif'; fc.fillText('avec ton doigt', 250, 405); fc.font = '90px system-ui'; fc.fillText('🎁', 250, 260);
+fc.globalCompositeOperation = 'destination-out'; fc.lineWidth = 85; fc.lineCap = fc.lineJoin = 'round';
+let scratched = false, lastPt = null;
+function refresh() {
+  const on = !scratched && front.getAttribute('src') === 'nitro-web.webp';
+  foil.style.display = on ? 'block' : 'none';
+  scene.classList.toggle('scratch', on);
+  if (on) { title.textContent = '★ CARTE MYSTÈRE ★'; $('.hint').textContent = 'Gratte la carte pour découvrir ton cadeau'; }
+  else if (scene.classList.contains('done')) $('.hint').textContent = 'Touche la carte pour la retourner';
+}
+new MutationObserver(refresh).observe(front, { attributes: true, attributeFilter: ['src'] }); refresh();
+function reveal() {
+  scratched = true; title.textContent = '★ CARTE BONUS ★';
+  foil.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 600 }).onfinish = () => setTimeout(refresh, 50);
+  navigator.vibrate?.(200); if (!calm) burst();
+}
+function scratchAt(e) {
+  const r = foil.getBoundingClientRect(), x = (e.clientX - r.left) / r.width * 500, y = (e.clientY - r.top) / r.height * 750;
+  const from = lastPt || [x - .1, y];
+  fc.beginPath(); fc.moveTo(...from); fc.lineTo(x, y); fc.stroke();
+  for (let k = 0; k <= 8; k++) {
+    const px = from[0] + (x - from[0]) * k / 8, py = from[1] + (y - from[1]) * k / 8;
+    for (let i = 0; i < 10; i++) for (let j = 0; j < 15; j++) if (Math.hypot(i * 50 + 25 - px, j * 50 + 25 - py) < 48) cells.add(i + ':' + j);
+  }
+  lastPt = [x, y];
+  if (cells.size > 80 && !scratched) reveal();
+}
+scene.addEventListener('pointerdown', () => scene.dataset.down = scene.classList.contains('scratch') ? '1' : '');
+scene.addEventListener('pointerdown', e => { if (scene.classList.contains('scratch') && !scratched) { lastPt = null; scratchAt(e); } });
+scene.addEventListener('pointermove', e => { if (scene.classList.contains('scratch') && !scratched && e.buttons) scratchAt(e); });
+scene.addEventListener('pointerup', () => lastPt = null);
+card.addEventListener('keydown', e => { if (e.key === 'Enter' && scene.classList.contains('scratch') && !scratched) reveal(); });
 </script>
 </body>
 </html>
